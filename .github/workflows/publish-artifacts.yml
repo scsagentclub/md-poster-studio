@@ -1,0 +1,42 @@
+name: Publish Artifacts to GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Workflow Run ID containing built installers'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built artifacts from GitHub Actions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist-assets
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" --dir dist-assets
+          find dist-assets -type f -exec ls -lh {} +
+
+      - name: Clean incomplete assets and upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p upload-flat
+          find dist-assets -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" \) | while read -r f; do
+            base=$(basename "$f" | tr ' ' '-')
+            cp "$f" "upload-flat/$base"
+          done
+          ls -lh upload-flat/
+          gh release upload "${{ inputs.tag }}" upload-flat/* --repo "${{ github.repository }}" --clobber
