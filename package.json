@@ -1,0 +1,51 @@
+{
+  "name": "md-poster-studio",
+  "version": "1.0.0",
+  "description": "墨绘 Poster Studio - 离线 Markdown 海报排版生成桌面端工具（支持 PNG/JPEG/WebP/SVG 与 MSI/EXE 打包）",
+  "author": "MD Poster Studio",
+  "main": "electron/main.cjs",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "electron:dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
+    "pack:win:exe": "npm run build && electron-builder --win nsis portable",
+    "pack:win:msi": "npm run build && electron-builder --win msi",
+    "pack:win:all": "npm run build && electron-builder --win nsis msi portable",
+    "pack:mac": "npm run build && electron-builder --mac dmg",
+    "pack:linux": "npm run build && electron-builder --linux AppImage"
+  },
+  "dependencies": {
+    "@iconify-json/fluent-emoji-flat": "^1.2.6",
+    "@iconify-json/lucide": "^1.2.165",
+    "@iconify-json/simple-icons": "^1.2.106",
+    "@iconify/react": "^6.0.5",
+    "highlight.js": "^11.12.0",
+    "jszip": "^3.10.2",
+    "katex": "^0.19.1",
+    "lucide-react": "^1.89.0",
+    "markdown-it": "^15.0.3",
+    "modern-screenshot": "^4.7.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/markdown-it": "^14.2.0",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "^35.7.5",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "wait-on": "^9.5.1"
+  }
+}

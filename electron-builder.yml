@@ -1,0 +1,57 @@
+appId: com.mohui.posterstudio
+productName: MD Poster Studio
+copyright: Copyright © 2026 MD Poster Studio
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - "!node_modules/**/*"
+asar: true
+compression: normal
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: msi
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MD Poster Studio
+  artifactName: "MD-Poster-Studio-Setup-${version}.exe"
+
+msi:
+  oneClick: false
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MD Poster Studio
+  artifactName: "MD-Poster-Studio-${version}.msi"
+
+portable:
+  artifactName: "MD-Poster-Studio-Portable-${version}.exe"
+
+mac:
+  icon: build/icon.png
+  category: public.app-category.graphics-design
+  target:
+    - dmg
+
+linux:
+  icon: build/icon.png
+  category: Graphics
+  target:
+    - AppImage
