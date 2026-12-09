@@ -10,11 +10,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "electron:dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
-    "pack:win:exe": "npm run build && electron-builder --win nsis portable",
-    "pack:win:msi": "npm run build && electron-builder --win msi",
-    "pack:win:all": "npm run build && electron-builder --win nsis msi portable",
-    "pack:mac": "npm run build && electron-builder --mac dmg",
-    "pack:linux": "npm run build && electron-builder --linux AppImage"
+    "pack:win:exe": "npm run build && electron-builder --win nsis portable --publish never",
+    "pack:win:msi": "npm run build && electron-builder --win msi --publish never",
+    "pack:win:all": "npm run build && electron-builder --win nsis msi portable --publish never",
+    "pack:mac": "npm run build && electron-builder --mac dmg --publish never",
+    "pack:linux": "npm run build && electron-builder --linux AppImage --publish never"
   },
   "dependencies": {
     "@iconify-json/fluent-emoji-flat": "^1.2.6",
