@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { draftOptions, pickDraft, type Draft } from './draftStorage';
 import { persist } from 'zustand/middleware';
 import {
   CanvasConfig,
@@ -136,20 +137,21 @@ interface PosterStore extends PosterSnapshot {
   resetAll: () => void;
 }
 
+// Edits always replace objects and arrays, so history can share untouched data.
 const pickSnapshot = (s: PosterSnapshot): PosterSnapshot => ({
   markdown: s.markdown,
   themeId: s.themeId,
   layoutMode: s.layoutMode,
-  typography: { ...s.typography },
-  canvas: { ...s.canvas },
-  cover: { ...s.cover },
-  backgroundImage: { ...s.backgroundImage },
-  meta: { ...s.meta },
-  stickers: s.stickers.map((st) => ({ ...st })),
+  typography: s.typography,
+  canvas: s.canvas,
+  cover: s.cover,
+  backgroundImage: s.backgroundImage,
+  meta: s.meta,
+  stickers: s.stickers,
 });
 
 export const usePosterStore = create<PosterStore>()(
-  persist(
+  persist<PosterStore, [], [], Draft>(
     (set, get) => ({
       ...createInitialSnapshot(),
       exportConfig: {
@@ -474,21 +476,7 @@ export const usePosterStore = create<PosterStore>()(
         });
       },
     }),
-    {
-      name: 'md-poster-studio-v1',
-      partialize: (state) => ({
-        markdown: state.markdown,
-        themeId: state.themeId,
-        layoutMode: state.layoutMode,
-        typography: state.typography,
-        canvas: state.canvas,
-        cover: state.cover,
-        backgroundImage: state.backgroundImage,
-        meta: state.meta,
-        stickers: state.stickers,
-        exportConfig: state.exportConfig,
-      }),
-    },
+    { ...draftOptions, partialize: pickDraft },
   ),
 );
 

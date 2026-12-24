@@ -14,20 +14,25 @@ import { RightPanel } from './components/RightPanel';
 import { PosterCanvas } from './components/PosterCanvas';
 import { Toast, ToastMessage } from './components/Toast';
 
+const waitFrames = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+
 export default function App() {
+  const markdown = usePosterStore(s => s.markdown);
+  const canvas = usePosterStore(s => s.canvas);
+  const exportConfig = usePosterStore(s => s.exportConfig);
+  const zoom = usePosterStore(s => s.zoom);
+  const activePageIndex = usePosterStore(s => s.activePageIndex);
   const {
-    markdown,
-    canvas,
-    exportConfig,
-    zoom,
     setZoom,
-    activePageIndex,
     setActivePageIndex,
     selectSticker,
     exportProjectJson,
     undo,
     redo,
-  } = usePosterStore();
+  } = usePosterStore.getState();
 
   const pages = useMemo(() => splitMarkdownPages(markdown), [markdown]);
   const safePageIndex = Math.min(activePageIndex, Math.max(0, pages.length - 1));
@@ -46,6 +51,12 @@ export default function App() {
   const notify = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ id: Date.now(), type, text });
   }, []);
+
+  useEffect(() => {
+    const onError = () => notify('自动保存失败，请点击「保存工程」备份当前海报', 'error');
+    window.addEventListener('poster:autosave-error', onError);
+    return () => window.removeEventListener('poster:autosave-error', onError);
+  }, [notify]);
 
   const fitZoomToStage = useCallback(() => {
     const stage = stageRef.current;
@@ -82,12 +93,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undo, redo]);
 
-  const waitFrames = () =>
-    new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-
-  const handleExportCurrent = async () => {
+  const handleExportCurrent = useCallback(async () => {
     if (!posterRef.current || exporting) return;
     try {
       setExporting(true);
@@ -108,9 +114,9 @@ export default function App() {
     } finally {
       setExporting(false);
     }
-  };
+  }, [exporting, selectSticker, exportConfig, safePageIndex, pages.length, notify]);
 
-  const handleExportZip = async () => {
+  const handleExportZip = useCallback(async () => {
     if (exporting || pages.length <= 1) return;
     const originalPage = safePageIndex;
     try {
@@ -120,7 +126,6 @@ export default function App() {
         async (idx) => {
           setActivePageIndex(idx);
           await waitFrames();
-          await new Promise((r) => setTimeout(r, 90));
           return posterRef.current;
         },
         pages.length,
@@ -138,9 +143,9 @@ export default function App() {
     } finally {
       setExporting(false);
     }
-  };
+  }, [exporting, pages.length, safePageIndex, selectSticker, setActivePageIndex, exportConfig, notify]);
 
-  const handleCopyClipboard = async () => {
+  const handleCopyClipboard = useCallback(async () => {
     if (!posterRef.current || exporting) return;
     try {
       setExporting(true);
@@ -156,20 +161,20 @@ export default function App() {
     } finally {
       setExporting(false);
     }
-  };
+  }, [exporting, selectSticker, exportConfig.scale, notify]);
 
-  const handleSaveProject = async () => {
+  const handleSaveProject = useCallback(async () => {
     const json = exportProjectJson();
     const prefix = exportConfig.fileNamePrefix.trim() || 'md-poster';
     const res = await saveTextToFile(json, `${prefix}.mdposter.json`, 'json');
     if (res.saved) notify('离线工程文件已保存', 'success');
-  };
+  }, [exportProjectJson, exportConfig.fileNamePrefix, notify]);
 
-  const handleExportMarkdown = async () => {
+  const handleExportMarkdown = useCallback(async () => {
     const prefix = exportConfig.fileNamePrefix.trim() || 'md-poster';
-    const res = await saveTextToFile(markdown, `${prefix}.md`, 'md');
+    const res = await saveTextToFile(usePosterStore.getState().markdown, `${prefix}.md`, 'md');
     if (res.saved) notify('Markdown 源码已导出', 'success');
-  };
+  }, [exportConfig.fileNamePrefix, notify]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">

@@ -10,7 +10,11 @@ files:
   - package.json
   - "!node_modules/**/*"
 asar: true
-compression: normal
+compression: maximum
+# Chromium interface resources only. ICU, font and document support remain intact.
+electronLanguages:
+  - zh
+  - en
 publish: null
 
 win:
@@ -27,6 +31,8 @@ win:
         - x64
 
 nsis:
+  # Self-contained installer, no differential updater or blockmaps.
+  differentialPackage: false
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

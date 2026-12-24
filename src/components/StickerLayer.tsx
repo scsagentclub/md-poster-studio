@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Icon } from '@iconify/react';
+import { Icon } from '@iconify/react/offline';
+import { useOfflineIcons } from '../data/icons';
 import QRCode from 'qrcode';
 import { RotateCw, Trash2 } from 'lucide-react';
 import { StickerItem } from '../types/poster';
 import { usePosterStore } from '../store/usePosterStore';
 
 interface StickerLayerProps {
-  stickers: StickerItem[];
   posterWidth: number;
   posterHeight: number;
   zoom: number;
@@ -58,24 +58,21 @@ const QrStickerView: React.FC<{ value: string; size: number; color?: string; bgC
 };
 
 export const StickerLayer: React.FC<StickerLayerProps> = ({
-  stickers,
   posterWidth,
   posterHeight,
   zoom,
 }) => {
-  const { selectedStickerId, selectSticker, updateSticker, removeSticker, pushHistory } =
-    usePosterStore();
+  const stickers = usePosterStore(s => s.stickers);
+  const selectedStickerId = usePosterStore(s => s.selectedStickerId);
+  const { selectSticker, updateSticker, removeSticker, pushHistory } = usePosterStore.getState();
+  const { icons, status } = useOfflineIcons(stickers.flatMap(s =>
+    s.type === 'icon' && !s.hidden && s.iconName ? [s.iconName] : [],
+  ));
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ vertical: false, horizontal: false });
-  const dragRef = useRef<{
-    mode: 'move' | 'resize' | 'rotate';
-    sticker: StickerItem;
-    startX: number;
-    startY: number;
-    centerX: number;
-    centerY: number;
-  } | null>(null);
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -84,7 +81,7 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (target?.isContentEditable) return;
 
-      const current = stickers.find((s) => s.id === selectedStickerId);
+      const current = usePosterStore.getState().stickers.find((s) => s.id === selectedStickerId);
       if (!current || current.locked) return;
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -103,7 +100,7 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedStickerId, editingId, stickers, removeSticker, updateSticker]);
+  }, [selectedStickerId, editingId, removeSticker, updateSticker]);
 
   const startPointerAction = (
     e: React.PointerEvent,
@@ -111,6 +108,7 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
     mode: 'move' | 'resize' | 'rotate',
   ) => {
     e.stopPropagation();
+    stopDrag.current?.();
     selectSticker(sticker.id);
     if (sticker.locked) return;
     if (editingId && editingId !== sticker.id) setEditingId(null);
@@ -118,24 +116,33 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
     pushHistory();
     const targetEl = e.currentTarget.closest('[data-sticker-box]') as HTMLElement | null;
     const rect = targetEl?.getBoundingClientRect();
-    dragRef.current = {
-      mode,
-      sticker: { ...sticker },
+    const pointerId = e.pointerId;
+    const ctx = {
       startX: e.clientX,
       startY: e.clientY,
       centerX: rect ? rect.left + rect.width / 2 : e.clientX,
       centerY: rect ? rect.top + rect.height / 2 : e.clientY,
     };
 
+    let frame = 0;
+    let pending: PointerEvent | null = null;
     const onMove = (ev: PointerEvent) => {
-      const ctx = dragRef.current;
-      if (!ctx) return;
+      if (ev.pointerId !== pointerId) return;
+      pending = ev;
+      if (!frame) frame = requestAnimationFrame(applyMove);
+    };
 
-      if (ctx.mode === 'move') {
+    const applyMove = () => {
+      frame = 0;
+      if (!pending) return;
+      const ev = pending;
+      pending = null;
+
+      if (mode === 'move') {
         const dx = (ev.clientX - ctx.startX) / zoom;
         const dy = (ev.clientY - ctx.startY) / zoom;
-        let nextX = ctx.sticker.x + (dx / Math.max(posterWidth, 1)) * 100;
-        let nextY = ctx.sticker.y + (dy / Math.max(posterHeight, 1)) * 100;
+        let nextX = sticker.x + (dx / Math.max(posterWidth, 1)) * 100;
+        let nextY = sticker.y + (dy / Math.max(posterHeight, 1)) * 100;
 
         // Magnetic center snapping
         let snapV = false;
@@ -148,43 +155,53 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
           nextY = 50;
           snapH = true;
         }
-        setGuides({ vertical: snapV, horizontal: snapH });
+        setGuides(prev => prev.vertical === snapV && prev.horizontal === snapH
+          ? prev : { vertical: snapV, horizontal: snapH });
 
-        updateSticker(ctx.sticker.id, {
+        updateSticker(sticker.id, {
           x: Math.max(-5, Math.min(105, Number(nextX.toFixed(2)))),
           y: Math.max(-5, Math.min(105, Number(nextY.toFixed(2)))),
         });
-      } else if (ctx.mode === 'resize') {
+      } else if (mode === 'resize') {
         const dx = (ev.clientX - ctx.startX) / zoom;
         const dy = (ev.clientY - ctx.startY) / zoom;
         const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-        const nextSize = Math.max(18, Math.min(480, Math.round(ctx.sticker.size + delta)));
-        updateSticker(ctx.sticker.id, { size: nextSize });
-      } else if (ctx.mode === 'rotate') {
+        const nextSize = Math.max(18, Math.min(480, Math.round(sticker.size + delta)));
+        updateSticker(sticker.id, { size: nextSize });
+      } else if (mode === 'rotate') {
         const angle =
           (Math.atan2(ev.clientY - ctx.centerY, ev.clientX - ctx.centerX) * 180) / Math.PI + 90;
         // Snap every 15 degrees if shift held or near 0
         let rounded = Math.round(angle);
         if (Math.abs(rounded) < 4) rounded = 0;
         if (ev.shiftKey) rounded = Math.round(rounded / 15) * 15;
-        updateSticker(ctx.sticker.id, { rotation: rounded });
+        updateSticker(sticker.id, { rotation: rounded });
       }
     };
 
-    const onUp = () => {
-      dragRef.current = null;
+    const onUp = (ev?: PointerEvent | FocusEvent) => {
+      if (ev instanceof PointerEvent && ev.pointerId !== pointerId) return;
+      cancelAnimationFrame(frame);
+      applyMove();
+      stopDrag.current = null;
       setGuides({ vertical: false, horizontal: false });
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onUp);
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onUp);
+    stopDrag.current = onUp;
   };
 
   return (
     <div
       className="absolute inset-0 pointer-events-none z-30 overflow-hidden"
+      data-assets={status}
       style={{ borderRadius: 'inherit' }}
     >
       {/* Magnetic Center Guides (never exported) */}
@@ -243,7 +260,7 @@ export const StickerLayer: React.FC<StickerLayerProps> = ({
                     justifyContent: 'center',
                   }}
                 >
-                  <Icon icon={sticker.iconName} width={sticker.size} height={sticker.size} />
+                  <Icon icon={icons.get(sticker.iconName) ?? sticker.iconName} width={sticker.size} height={sticker.size} />
                 </div>
               )}
 

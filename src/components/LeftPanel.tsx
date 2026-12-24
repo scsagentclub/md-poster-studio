@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '@iconify/react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Icon } from '@iconify/react/offline';
 import {
   FileText,
   Image as ImageIcon,
@@ -38,7 +38,7 @@ import {
 import {
   ICON_PACKS,
   IconPackId,
-  ensureIconPackLoaded,
+  useOfflineIcons,
   searchOfflineIcons,
 } from '../data/icons';
 import { readImageFileAsDataUrl } from '../utils/desktop';
@@ -50,20 +50,18 @@ interface LeftPanelProps {
 
 type LeftTab = 'content' | 'images' | 'icons' | 'stickers';
 
-export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
+export const LeftPanel: React.FC<LeftPanelProps> = React.memo(({ onNotify }) => {
+  const markdown = usePosterStore(s => s.markdown);
+  const themeId = usePosterStore(s => s.themeId);
+  const cover = usePosterStore(s => s.cover);
+  const backgroundImage = usePosterStore(s => s.backgroundImage);
+  const meta = usePosterStore(s => s.meta);
   const {
-    markdown,
     setMarkdown,
-    themeId,
-    cover,
     updateCover,
-    backgroundImage,
     updateBackgroundImage,
     updateTypography,
-    meta,
     updateMeta,
-    stickers,
-    selectedStickerId,
     selectSticker,
     addSticker,
     updateSticker,
@@ -73,20 +71,21 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
     clearStickers,
     applySample,
     pushHistory,
-  } = usePosterStore();
+  } = usePosterStore.getState();
 
   const theme = getEffectiveTheme(themeId);
   const accentColor = usePosterStore((s) => s.typography.accentColorOverride) || theme.colors.accentColor;
 
   const [tab, setTab] = useState<LeftTab>('content');
+  const stickerCount = usePosterStore(s => s.stickers.length);
+  const stickers = usePosterStore(s => tab === 'stickers' ? s.stickers : null) ?? [];
+  const selectedStickerId = usePosterStore(s => tab === 'stickers' ? s.selectedStickerId : null);
   const [showMetaSection, setShowMetaSection] = useState(false);
 
   // Icon browser state
   const [iconPack, setIconPack] = useState<IconPackId>('lucide');
   const [iconQuery, setIconQuery] = useState('');
   const [iconAction, setIconAction] = useState<'hero' | 'sticker' | 'inline'>('sticker');
-  const [packVersion, setPackVersion] = useState(0);
-  const [loadingPack, setLoadingPack] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineImgInputRef = useRef<HTMLInputElement | null>(null);
@@ -95,29 +94,11 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
   const logoImgInputRef = useRef<HTMLInputElement | null>(null);
   const stickerImgInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoadingPack(true);
-    ensureIconPackLoaded(iconPack)
-      .then(() => {
-        if (active) {
-          setPackVersion((v) => v + 1);
-          setLoadingPack(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLoadingPack(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [iconPack]);
-
   const iconResults = useMemo(
-    () => searchOfflineIcons(iconPack, iconQuery, 96),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [iconPack, iconQuery, packVersion],
+    () => tab === 'icons' ? searchOfflineIcons(iconPack, iconQuery, 96) : [],
+    [tab, iconPack, iconQuery],
   );
+  const { icons, status } = useOfflineIcons(iconResults.map(name => `${iconPack}:${name}`));
 
   const insertAroundSelection = (before: string, after = '', placeholder = '') => {
     const el = textareaRef.current;
@@ -184,7 +165,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
       id: 'stickers',
       label: '贴纸',
       icon: <Layers className="w-3.5 h-3.5" />,
-      badge: stickers.length || undefined,
+      badge: stickerCount || undefined,
     },
   ];
 
@@ -883,7 +864,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
 
           {/* Icon Grid */}
           <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
-            {loadingPack ? (
+            {status === 'error' ? (
+              <div className="py-8 text-center text-rose-400">本地图标读取失败，请重新选择图标库</div>
+            ) : status === 'loading' ? (
               <div className="h-32 flex items-center justify-center text-zinc-500">
                 正在载入本地离线图标库...
               </div>
@@ -904,7 +887,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
                       onClick={() => handleIconClick(name)}
                       className="aspect-square rounded-lg bg-zinc-950/70 border border-zinc-800/90 hover:border-indigo-500 hover:bg-indigo-950/30 flex items-center justify-center text-zinc-200 hover:text-white transition cursor-pointer"
                     >
-                      <Icon icon={fullName} width={22} height={22} />
+                      <Icon icon={icons.get(fullName) ?? fullName} width={22} height={22} />
                     </button>
                   );
                 })}
@@ -1265,4 +1248,4 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({ onNotify }) => {
       )}
     </aside>
   );
-};
+});

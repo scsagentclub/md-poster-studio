@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
 const path = require('path');
-const fs = require('fs');
+const fs = require('node:fs/promises');
+const { randomUUID } = require('node:crypto');
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -59,18 +60,58 @@ app.on('window-all-closed', () => {
 
 // ================= Native Offline File IPC =================
 
-ipcMain.handle('poster:save-binary', async (event, { defaultPath, dataBase64, filters }) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  const res = await dialog.showSaveDialog(win, {
-    defaultPath,
-    filters: filters || [{ name: 'All Files', extensions: ['*'] }],
-  });
-  if (res.canceled || !res.filePath) {
-    return { canceled: true };
+// Keep the destination in the main process. A failed export never replaces
+// an existing file. Only the window that opened the dialog can write chunks.
+const exportsInProgress = new Map();
+
+async function finishExport(id, commit) {
+  const job = exportsInProgress.get(id);
+  if (!job) return;
+  exportsInProgress.delete(id);
+  job.owner.removeListener('destroyed', job.cancel);
+  job.owner.removeListener('did-navigate', job.cancel);
+  job.owner.removeListener('render-process-gone', job.cancel);
+  try {
+    await job.file.close();
+    if (commit) {
+      await fs.rename(job.temp, job.destination);
+      return;
+    }
+  } catch (error) {
+    await fs.unlink(job.temp).catch(() => {});
+    throw error;
   }
-  const buffer = Buffer.from(dataBase64, 'base64');
-  fs.writeFileSync(res.filePath, buffer);
-  return { canceled: false, filePath: res.filePath };
+  await fs.unlink(job.temp);
+}
+
+ipcMain.handle('poster:begin-export', async ({ sender }, { defaultPath, filters }) => {
+  const win = BrowserWindow.fromWebContents(sender);
+  const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath, filters });
+  if (canceled || !filePath || sender.isDestroyed()) return null;
+  const id = randomUUID();
+  const temp = path.join(path.dirname(filePath), `.md-poster-${id}.tmp`);
+  const file = await fs.open(temp, 'wx');
+  const cancel = () => finishExport(id, false).catch(console.error);
+  exportsInProgress.set(id, { owner: sender, file, destination: filePath, temp, cancel });
+  if (sender.isDestroyed()) {
+    await cancel();
+    return null;
+  }
+  sender.once('destroyed', cancel);
+  sender.once('did-navigate', cancel);
+  sender.once('render-process-gone', cancel);
+  return { id, filePath };
+});
+
+ipcMain.handle('poster:write-chunk', async ({ sender }, id, bytes) => {
+  const job = exportsInProgress.get(id);
+  if (job?.owner !== sender || !(bytes instanceof Uint8Array)) throw Error('Invalid export');
+  await job.file.writeFile(bytes);
+});
+
+ipcMain.handle('poster:end-export', async ({ sender }, id, commit) => {
+  if (exportsInProgress.get(id)?.owner !== sender) throw Error('Invalid export');
+  await finishExport(id, commit);
 });
 
 ipcMain.handle('poster:save-text', async (event, { defaultPath, content, filters }) => {
@@ -82,7 +123,7 @@ ipcMain.handle('poster:save-text', async (event, { defaultPath, content, filters
   if (res.canceled || !res.filePath) {
     return { canceled: true };
   }
-  fs.writeFileSync(res.filePath, content, 'utf-8');
+  await fs.writeFile(res.filePath, content, 'utf-8');
   return { canceled: false, filePath: res.filePath };
 });
 
@@ -98,6 +139,6 @@ ipcMain.handle('poster:open-text', async (event, { filters }) => {
     return { canceled: true };
   }
   const filePath = res.filePaths[0];
-  const content = fs.readFileSync(filePath, 'utf-8');
+  const content = await fs.readFile(filePath, 'utf-8');
   return { canceled: false, filePath, content };
 });

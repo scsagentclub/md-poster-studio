@@ -1,10 +1,8 @@
-import { addCollection, getIcon } from '@iconify/react';
-import type { IconifyJSON } from '@iconify/types';
-import lucideData from '@iconify-json/lucide/icons.json';
-
-// Register Lucide synchronously so core icons & Markdown inline icons work immediately offline
-const lucideJson = lucideData as unknown as IconifyJSON;
-addCollection(lucideJson);
+import { useEffect, useMemo, useState } from 'react';
+import type { IconifyIcon } from '@iconify/react/offline';
+import FEATURED_ICONS from './featured-icons.json';
+import catalog from '../generated/catalog.json';
+import initial from '../generated/initial.json';
 
 export type IconPackId = 'lucide' | 'simple-icons' | 'fluent-emoji-flat';
 
@@ -40,43 +38,96 @@ export const ICON_PACKS: IconPackMeta[] = [
   },
 ];
 
-const loadedPacks: Partial<Record<IconPackId, IconifyJSON>> = {
-  lucide: lucideJson,
-};
+export type IconMap = ReadonlyMap<string, IconifyIcon>;
+const files = import.meta.glob<string>('../generated/*.icons', {
+  eager: true, query: '?url', import: 'default',
+});
+const packs: Record<IconPackId, { names: Record<string, number>; aliases: Record<string, number> }> = catalog;
+const names = new Map<IconPackId, string[]>();
+const builtins: IconMap = new Map(Object.entries(initial));
+const recent = new Map<string, IconifyIcon>();
+const loading = new Map<string, Promise<Record<string, IconifyIcon>>>();
 
-const iconNamesCache: Partial<Record<IconPackId, string[]>> = {
-  lucide: Object.keys(lucideJson.icons),
-};
-
-export async function ensureIconPackLoaded(packId: IconPackId): Promise<string[]> {
-  if (iconNamesCache[packId]) return iconNamesCache[packId]!;
-
-  let mod: { default: unknown };
-  if (packId === 'simple-icons') {
-    mod = await import('@iconify-json/simple-icons/icons.json');
-  } else if (packId === 'fluent-emoji-flat') {
-    mod = await import('@iconify-json/fluent-emoji-flat/icons.json');
-  } else {
-    return iconNamesCache.lucide!;
-  }
-
-  const json = mod.default as IconifyJSON;
-  addCollection(json);
-  loadedPacks[packId] = json;
-  const names = Object.keys(json.icons);
-  iconNamesCache[packId] = names;
-  return names;
+function readPart(file: string) {
+  const pending = loading.get(file);
+  if (pending) return pending;
+  const request = fetch(file).then(async response => {
+    if (!response.ok || !response.body) throw Error('无法读取本地图标');
+    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).json() as Record<string, IconifyIcon>;
+  }).finally(() => loading.delete(file));
+  loading.set(file, request);
+  return request;
 }
 
-export function getLoadedIconNames(packId: IconPackId): string[] {
-  return iconNamesCache[packId] ?? [];
+function selectIcons(key: string) {
+  const icons = new Map<string, IconifyIcon>();
+  const missing = new Map<string, string[]>();
+  for (const id of key.split(' ')) {
+    const found = builtins.get(id) ?? recent.get(id);
+    if (found) {
+      icons.set(id, found);
+      continue;
+    }
+    const [pack, name] = id.split(':');
+    if (!name || !Object.hasOwn(packs, pack)) continue;
+    const { names, aliases } = packs[pack as IconPackId];
+    const index = names[name] ?? aliases[name];
+    if (typeof index !== 'number') continue;
+    const file = files[`../generated/${pack}-${index}.icons`];
+    if (!missing.has(file)) missing.set(file, []);
+    missing.get(file)!.push(id);
+  }
+  return { icons, missing };
+}
+
+// Each consumer keeps its own visible icons. Only a small shared cache survives
+// a tab change, so browsing all packs cannot pin thousands of SVGs in the heap.
+export function useOfflineIcons(ids: string[]) {
+  const key = [...new Set(ids)].join(' ');
+  const selection = useMemo(() => selectIcons(key), [key]);
+  const [loaded, setLoaded] = useState<{ key: string; icons: IconMap; failed: boolean }>();
+  useEffect(() => {
+    if (!selection.missing.size) {
+      setLoaded(undefined);
+      return;
+    }
+    let active = true;
+    const icons = new Map(selection.icons);
+    const requests = Array.from(selection.missing, async ([file, group]) => {
+      const part = await readPart(file);
+      if (!active) return;
+      for (const id of group) {
+        const icon = part[id];
+        if (!icon) throw Error(`缺少离线图标 ${id}`);
+        icons.set(id, icon);
+        recent.set(id, icon);
+        if (recent.size > 256) recent.delete(recent.keys().next().value!);
+      }
+    });
+    Promise.allSettled(requests).then(results => {
+      if (active) setLoaded({ key, icons, failed: results.some(r => r.status === 'rejected') });
+    });
+    return () => { active = false; };
+  }, [key, selection]);
+
+  const current = loaded?.key === key ? loaded : undefined;
+  return {
+    icons: current?.icons ?? selection.icons,
+    status: current?.failed ? 'error' : !current && selection.missing.size ? 'loading' : undefined,
+  };
+}
+
+function getLoadedIconNames(packId: IconPackId): string[] {
+  if (!names.has(packId)) names.set(packId, Object.keys(packs[packId].names));
+  return names.get(packId)!;
 }
 
 /**
  * Render any registered Iconify icon to raw inline <svg> string for Markdown HTML & crisp SVG/PNG export.
  */
-export function renderOfflineIconSvg(fullName: string, size = 18): string {
-  const iconData = getIcon(fullName);
+export function renderOfflineIconSvg(icons: IconMap, fullName: string, size = 18): string {
+  const iconData = icons.get(fullName);
   if (!iconData) {
     return `<span class="md-inline-icon-fallback">[${fullName}]</span>`;
   }
@@ -84,39 +135,6 @@ export function renderOfflineIconSvg(fullName: string, size = 18): string {
   const h = iconData.height ?? 24;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${size}" height="${size}" class="md-inline-icon" aria-hidden="true">${iconData.body}</svg>`;
 }
-
-/**
- * Curated high-frequency icons for quick discovery without searching.
- */
-export const FEATURED_ICONS: Record<IconPackId, string[]> = {
-  lucide: [
-    'sparkles', 'rocket', 'flame', 'zap', 'star', 'heart', 'crown', 'award',
-    'lightbulb', 'compass', 'target', 'trophy', 'gem', 'feather', 'bookmark', 'book-open',
-    'layers', 'layout-grid', 'palette', 'pen-tool', 'wand-2', 'brush', 'camera', 'image',
-    'code-2', 'terminal', 'cpu', 'database', 'globe', 'wifi', 'shield-check', 'lock',
-    'check-circle', 'alert-triangle', 'info', 'help-circle', 'bell', 'megaphone', 'calendar', 'clock',
-    'trending-up', 'bar-chart-3', 'pie-chart', 'dollar-sign', 'wallet', 'shopping-bag', 'gift', 'tag',
-    'users', 'user-check', 'message-circle', 'mail', 'send', 'share-2', 'link-2', 'qr-code',
-    'coffee', 'music', 'headphones', 'film', 'sun', 'moon', 'cloud', 'leaf',
-    'map-pin', 'navigation', 'plane', 'briefcase', 'graduation-cap', 'stethoscope', 'wrench', 'settings',
-  ],
-  'fluent-emoji-flat': [
-    'sparkles', 'rocket', 'fire', 'glowing-star', 'crown', 'trophy', 'gem-stone', 'light-bulb',
-    'bullseye', 'party-popper', 'wrapped-gift', 'red-heart', 'thumbs-up', 'clapping-hands', 'flexed-biceps', 'folded-hands',
-    'laptop', 'mobile-phone', 'camera', 'artist-palette', 'books', 'memo', 'pushpin', 'paperclip',
-    'calendar', 'alarm-clock', 'hourglass-done', 'chart-increasing', 'money-bag', 'briefcase', 'graduation-cap', 'megaphone',
-    'hot-beverage', 'teacup-without-handle', 'shortcake', 'avocado', 'sun', 'crescent-moon', 'rainbow', 'cherry-blossom',
-    'four-leaf-clover', 'seedling', 'evergreen-tree', 'globe-showing-asia-australia', 'airplane', 'compass', 'bell', 'check-mark-button',
-  ],
-  'simple-icons': [
-    'github', 'wechat', 'xiaohongshu', 'bilibili', 'zhihu', 'sinaweibo', 'tiktok', 'youtube',
-    'x', 'instagram', 'discord', 'telegram', 'notion', 'obsidian', 'figma', 'framer',
-    'apple', 'windows', 'linux', 'android', 'chrome', 'safari', 'visualstudiocode', 'cursor',
-    'react', 'vuedotjs', 'typescript', 'javascript', 'python', 'rust', 'go', 'docker',
-    'tailwindcss', 'vite', 'nextdotjs', 'nodedotjs', 'electron', 'tauri', 'markdown', 'openai',
-    'anthropic', 'googlegemini', 'huggingface', 'nvidia', 'vercel', 'cloudflare', 'stripe', 'spotify',
-  ],
-};
 
 /**
  * Bilingual Chinese -> English keyword mapping so Chinese users can search thousands of offline icons intuitively.

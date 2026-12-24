@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '@iconify/react';
+import { Icon } from '@iconify/react/offline';
+import { useOfflineIcons } from '../data/icons';
 import QRCode from 'qrcode';
 import { usePosterStore, getEffectiveTheme, getEffectiveFont } from '../store/usePosterStore';
 import { getTextureSvgDataUri } from '../data/presets';
-import { parseInfographicStructure, renderPosterMarkdown } from '../utils/markdown';
+import { parseInfographicStructure, renderPosterMarkdown, useMarkdownTools } from '../utils/markdown';
 import { StickerLayer } from './StickerLayer';
 
 interface PosterCanvasProps {
@@ -33,7 +34,7 @@ const getShadowCss = (
   }
 };
 
-export const PosterCanvas: React.FC<PosterCanvasProps> = ({
+export const PosterCanvas: React.FC<PosterCanvasProps> = React.memo(({
   pageMarkdown,
   pageIndex,
   totalPages,
@@ -41,17 +42,14 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
   exportRef,
   interactive = true,
 }) => {
-  const {
-    themeId,
-    layoutMode,
-    typography,
-    canvas,
-    cover,
-    backgroundImage,
-    meta,
-    stickers,
-    selectSticker,
-  } = usePosterStore();
+  const themeId = usePosterStore(s => s.themeId);
+  const layoutMode = usePosterStore(s => s.layoutMode);
+  const typography = usePosterStore(s => s.typography);
+  const canvas = usePosterStore(s => s.canvas);
+  const cover = usePosterStore(s => s.cover);
+  const backgroundImage = usePosterStore(s => s.backgroundImage);
+  const meta = usePosterStore(s => s.meta);
+  const { selectSticker } = usePosterStore.getState();
 
   const theme = getEffectiveTheme(themeId);
   const bodyFont = getEffectiveFont(typography);
@@ -98,11 +96,21 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
     };
   }, [meta.showQrCode, meta.qrCodeValue, theme.isDark]);
 
-  // Render Markdown HTML or Infographic Structure
-  const renderedHtml = useMemo(() => renderPosterMarkdown(pageMarkdown), [pageMarkdown]);
+  const iconIds = useMemo(() => {
+    const ids = Array.from(pageMarkdown.matchAll(/:icon\[([a-z0-9-]+:[a-z0-9-]+)\]:/gi), m => m[1].toLowerCase());
+    if (meta.showHeader && !meta.logoUrl && meta.heroIcon) ids.push(meta.heroIcon);
+    return ids;
+  }, [pageMarkdown, meta.showHeader, meta.logoUrl, meta.heroIcon]);
+  const { icons, status: iconStatus } = useOfflineIcons(iconIds);
+  const { tools, status: markdownStatus } = useMarkdownTools(pageMarkdown);
+  const assetStatus = iconStatus ?? markdownStatus;
   const infographicData = useMemo(
-    () => (layoutMode === 'infographic' ? parseInfographicStructure(pageMarkdown) : null),
-    [layoutMode, pageMarkdown],
+    () => layoutMode === 'infographic' ? parseInfographicStructure(pageMarkdown, icons, tools) : null,
+    [layoutMode, pageMarkdown, icons, tools],
+  );
+  const renderedHtml = useMemo(
+    () => infographicData ? infographicData.headerHtml : renderPosterMarkdown(pageMarkdown, icons, tools),
+    [infographicData, pageMarkdown, icons, tools],
   );
 
   // Measure rendered poster height for sticker positioning & auto-fit scale
@@ -114,6 +122,7 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
   const [autoScale, setAutoScale] = useState<number>(1);
 
   useLayoutEffect(() => {
+    if (assetStatus === 'loading') return;
     const posterEl = posterNodeRef.current;
     if (posterEl) {
       setMeasuredHeight(posterEl.offsetHeight || canvas.height || 1080);
@@ -142,6 +151,7 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
     }
   }, [
     pageMarkdown,
+    assetStatus,
     layoutMode,
     canvas.width,
     canvas.height,
@@ -192,6 +202,8 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
   return (
     <div
       ref={posterNodeRef}
+      data-assets={assetStatus}
+      data-page-index={pageIndex}
       onClick={() => interactive && selectSticker(null)}
       style={{
         ...cssVars,
@@ -408,7 +420,7 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
                     }}
                   >
                     <Icon
-                      icon={meta.heroIcon}
+                      icon={icons.get(meta.heroIcon) ?? meta.heroIcon}
                       width={meta.heroIconSize}
                       height={meta.heroIconSize}
                     />
@@ -553,7 +565,7 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
                           >
                             {sec.iconName ? (
                               <Icon
-                                icon={sec.iconName}
+                                icon={icons.get(sec.iconName) ?? sec.iconName}
                                 width={Math.round(16 * autoScale)}
                                 height={Math.round(16 * autoScale)}
                               />
@@ -685,7 +697,6 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
       {/* Free Draggable & Resizable Sticker Layer */}
       {interactive && (
         <StickerLayer
-          stickers={stickers}
           posterWidth={canvas.width}
           posterHeight={canvas.height ?? measuredHeight}
           zoom={zoom}
@@ -693,4 +704,4 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
       )}
     </div>
   );
-};
+});

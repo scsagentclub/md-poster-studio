@@ -27,7 +27,7 @@ interface TopBarProps {
   onNotify: (text: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   totalPages,
   exporting,
   onExportCurrent,
@@ -37,20 +37,20 @@ export const TopBar: React.FC<TopBarProps> = ({
   onFitZoom,
   onNotify,
 }) => {
+  const zoom = usePosterStore(s => s.zoom);
+  const canvas = usePosterStore(s => s.canvas);
+  const exportConfig = usePosterStore(s => s.exportConfig);
+  const canUndo = usePosterStore(s => s.past.length > 0);
+  const canRedo = usePosterStore(s => s.future.length > 0);
   const {
-    past,
-    future,
     undo,
     redo,
-    zoom,
     setZoom,
-    canvas,
-    exportConfig,
     setMarkdown,
     importProjectJson,
     pushHistory,
     resetAll,
-  } = usePosterStore();
+  } = usePosterStore.getState();
 
   const openFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -148,7 +148,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             title="撤销 (Ctrl+Z)"
-            disabled={past.length === 0}
+            disabled={!canUndo}
             onClick={undo}
             className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
           >
@@ -157,7 +157,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             title="重做 (Ctrl+Y)"
-            disabled={future.length === 0}
+            disabled={!canRedo}
             onClick={redo}
             className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
           >
@@ -251,4 +251,4 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
     </header>
   );
-};
+});

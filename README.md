@@ -4,6 +4,19 @@
 
 ---
 
+## 下载与升级
+
+[下载最新版安装包](https://github.com/scsagentclub/md-poster-studio/releases/latest) · [查看全部版本](https://github.com/scsagentclub/md-poster-studio/releases)
+
+Windows x64 提供安装向导、便携版和 MSI。macOS 提供 Apple Silicon 版 DMG。升级前可点击「保存工程」备份当前作品。v1.0.1 能直接读取原有草稿和 v1 工程。
+
+### v1.0.1 体积与内存优化
+
+- 随安装包提供 9,199 个图标和 270 个别名。名称可即时搜索，SVG 图形按需从本地解压。公式、代码高亮和导出模块也在本地按需加载。
+- Chromium 界面语言资源保留简体中文、繁体中文和英文。其他语言环境下部分内置提示会回退到英文。海报正文仍可使用系统提供的多语言字体。
+- 拖动贴纸按画面刷新频率更新。自动保存合并连续编辑，切页和缩放不重写草稿。若图片超过本地草稿容量，会提示另存工程。
+- 桌面版批量导出先选保存位置，再按页写入 ZIP。完成后才替换目标文件。图片尺寸、质量选项和导出倍率保持不变。
+
 ## 核心特性
 
 1. **Markdown 自动排版 & 5 种高上限版式**
@@ -41,6 +54,12 @@ npm run electron:dev
 
 ---
 
+## 回归测试
+
+`npm test` 校验所有离线 SVG、别名和 KaTeX 字体。开发与构建命令会自动生成本地资源，生成目录无需提交。
+
+`npm run test:desktop` 在有图形界面的环境中启动隔离的 Electron 测试窗口，禁用网络请求并验证旧工程恢复、贴纸拖动、撤销重做、自动保存和多页导出。
+
 ## 打包 Windows `.exe` / `.msi` 离线安装包
 
 > 所有图标库、公式字体、代码高亮样式、SVG 纹理与插画均已打包到本地静态资源中，生成的桌面客户端**无需联网即可完整使用全部功能**。
@@ -68,9 +87,9 @@ npm run pack:win:all
 > ```
 
 打包产物位于 `release/` 目录：
-- `MD-Poster-Studio-Setup-1.0.0.exe`（Windows 安装向导版）
-- `MD-Poster-Studio-1.0.0.msi`（Windows MSI 安装包）
-- `MD-Poster-Studio-Portable-1.0.0.exe`（免安装绿色单文件版）
+- `MD-Poster-Studio-Setup-1.0.1.exe`（Windows 安装向导版）
+- `MD-Poster-Studio-1.0.1.msi`（Windows MSI 安装包）
+- `MD-Poster-Studio-Portable-1.0.1.exe`（免安装绿色单文件版）
 
 ### 方式二：无 Windows 电脑？用内置 GitHub Actions 自动云端出包
 

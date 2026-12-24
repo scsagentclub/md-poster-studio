@@ -6,11 +6,12 @@
 export interface DesktopBridge {
   isElectron: boolean;
   platform: string;
-  saveBinaryFile: (options: {
+  beginExport: (options: {
     defaultPath: string;
-    dataBase64: string;
     filters?: { name: string; extensions: string[] }[];
-  }) => Promise<{ canceled: boolean; filePath?: string }>;
+  }) => Promise<{ id: string; filePath: string } | null>;
+  writeChunk: (id: string, bytes: Uint8Array) => Promise<void>;
+  endExport: (id: string, commit: boolean) => Promise<void>;
   saveTextFile: (options: {
     defaultPath: string;
     content: string;
@@ -31,55 +32,42 @@ export function isElectronApp(): boolean {
   return Boolean(typeof window !== 'undefined' && window.posterDesktop?.isElectron);
 }
 
-export async function saveDataUrlToFile(
-  dataUrl: string,
+export async function saveStreamToFile(
+  open: () => ReadableStream<Uint8Array>,
   fileName: string,
   ext: string,
+  mime: string,
 ): Promise<{ saved: boolean; path?: string }> {
-  if (window.posterDesktop?.saveBinaryFile) {
-    const commaIdx = dataUrl.indexOf(',');
-    const payload = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-    if (!dataUrl.includes(';base64,') && window.posterDesktop.saveTextFile) {
-      const res = await window.posterDesktop.saveTextFile({
-        defaultPath: fileName,
-        content: decodeURIComponent(payload),
-        filters: [{ name: `${ext.toUpperCase()} File`, extensions: [ext] }],
-      });
-      return { saved: !res.canceled, path: res.filePath };
-    }
-    const res = await window.posterDesktop.saveBinaryFile({
-      defaultPath: fileName,
-      dataBase64: payload,
-      filters: [{ name: `${ext.toUpperCase()} File`, extensions: [ext] }],
-    });
-    return { saved: !res.canceled, path: res.filePath };
+  const desktop = window.posterDesktop;
+  if (!desktop) {
+    const blob = await new Response(open(), { headers: { 'Content-Type': mime } }).blob();
+    return downloadBlob(blob, fileName);
   }
 
-  // Browser download fallback
-  const a = document.createElement('a');
-  a.href = dataUrl;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  return { saved: true };
+  const job = await desktop.beginExport({
+    defaultPath: fileName,
+    filters: [{ name: `${ext.toUpperCase()} File`, extensions: [ext] }],
+  });
+  if (!job) return { saved: false };
+  try {
+    // Wait for each write before pulling more bytes (including the next ZIP page).
+    await open().pipeTo(new WritableStream({
+      write: bytes => desktop.writeChunk(job.id, bytes),
+    }));
+  } catch (error) {
+    await desktop.endExport(job.id, false).catch(console.error);
+    throw error;
+  }
+  await desktop.endExport(job.id, true);
+  return { saved: true, path: job.filePath };
 }
 
-export async function saveBlobToFile(
-  blob: Blob,
-  fileName: string,
-  ext: string,
-): Promise<{ saved: boolean; path?: string }> {
-  if (window.posterDesktop?.saveBinaryFile) {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    return saveDataUrlToFile(dataUrl, fileName, ext);
-  }
+export function saveBlobToFile(blob: Blob, fileName: string, ext: string) {
+  if (!window.posterDesktop) return downloadBlob(blob, fileName);
+  return saveStreamToFile(() => blob.stream(), fileName, ext, blob.type);
+}
 
+function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

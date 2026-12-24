@@ -34,7 +34,7 @@ interface RightPanelProps {
 
 type RightTab = 'theme' | 'typography' | 'canvas' | 'export';
 
-export const RightPanel: React.FC<RightPanelProps> = ({
+export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   totalPages,
   exporting,
   onExportCurrent,
@@ -44,21 +44,21 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onExportMarkdown,
   onNotify,
 }) => {
+  const themeId = usePosterStore(s => s.themeId);
+  const layoutMode = usePosterStore(s => s.layoutMode);
+  const typography = usePosterStore(s => s.typography);
+  const canvas = usePosterStore(s => s.canvas);
+  const exportConfig = usePosterStore(s => s.exportConfig);
   const {
-    themeId,
     applyTheme,
-    layoutMode,
     setLayoutMode,
-    typography,
     updateTypography,
     resetTypographyColors,
-    canvas,
     updateCanvas,
     applyAspectPreset,
     swapCanvasOrientation,
-    exportConfig,
     updateExportConfig,
-  } = usePosterStore();
+  } = usePosterStore.getState();
 
   const theme = getEffectiveTheme(themeId);
   const [tab, setTab] = useState<RightTab>('theme');
@@ -871,4 +871,4 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       )}
     </aside>
   );
-};
+});

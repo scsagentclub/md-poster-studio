@@ -1,0 +1,29 @@
+{
+  "lucide": [
+    "sparkles", "rocket", "flame", "zap", "star", "heart", "crown", "award",
+    "lightbulb", "compass", "target", "trophy", "gem", "feather", "bookmark", "book-open",
+    "layers", "layout-grid", "palette", "pen-tool", "wand-2", "brush", "camera", "image",
+    "code-2", "terminal", "cpu", "database", "globe", "wifi", "shield-check", "lock",
+    "check-circle", "alert-triangle", "info", "help-circle", "bell", "megaphone", "calendar", "clock",
+    "trending-up", "bar-chart-3", "pie-chart", "dollar-sign", "wallet", "shopping-bag", "gift", "tag",
+    "users", "user-check", "message-circle", "mail", "send", "share-2", "link-2", "qr-code",
+    "coffee", "music", "headphones", "film", "sun", "moon", "cloud", "leaf",
+    "map-pin", "navigation", "plane", "briefcase", "graduation-cap", "stethoscope", "wrench", "settings"
+  ],
+  "fluent-emoji-flat": [
+    "sparkles", "rocket", "fire", "glowing-star", "crown", "trophy", "gem-stone", "light-bulb",
+    "bullseye", "party-popper", "wrapped-gift", "red-heart", "thumbs-up", "clapping-hands", "flexed-biceps", "folded-hands",
+    "laptop", "mobile-phone", "camera", "artist-palette", "books", "memo", "pushpin", "paperclip",
+    "calendar", "alarm-clock", "hourglass-done", "chart-increasing", "money-bag", "briefcase", "graduation-cap", "megaphone",
+    "hot-beverage", "teacup-without-handle", "shortcake", "avocado", "sun", "crescent-moon", "rainbow", "cherry-blossom",
+    "four-leaf-clover", "seedling", "evergreen-tree", "globe-showing-asia-australia", "airplane", "compass", "bell", "check-mark-button"
+  ],
+  "simple-icons": [
+    "github", "wechat", "xiaohongshu", "bilibili", "zhihu", "sinaweibo", "tiktok", "youtube",
+    "x", "instagram", "discord", "telegram", "notion", "obsidian", "figma", "framer",
+    "apple", "windows", "linux", "android", "chrome", "safari", "visualstudiocode", "cursor",
+    "react", "vuedotjs", "typescript", "javascript", "python", "rust", "go", "docker",
+    "tailwindcss", "vite", "nextdotjs", "nodedotjs", "electron", "tauri", "markdown", "openai",
+    "anthropic", "googlegemini", "huggingface", "nvidia", "vercel", "cloudflare", "stripe", "spotify"
+  ]
+}

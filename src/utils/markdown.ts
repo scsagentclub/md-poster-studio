@@ -1,24 +1,65 @@
 import MarkdownIt from 'markdown-it';
-import hljs from 'highlight.js';
-import katex from 'katex';
-import { renderOfflineIconSvg } from '../data/icons';
+import { useEffect, useState } from 'react';
+import type { HLJSApi } from 'highlight.js';
+import type { renderToString } from 'katex';
+import { renderOfflineIconSvg, type IconMap } from '../data/icons';
 
-const md = new MarkdownIt({
-  html: false,
-  linkify: true,
-  typographer: true,
-  breaks: true,
-  highlight(str: string, lang: string): string {
-    if (lang && hljs.getLanguage(lang)) {
-      try {
-        return `<pre class="poster-code-block"><code class="hljs language-${lang}">${hljs.highlight(str, { language: lang, ignoreIllegals: true }).value}</code></pre>`;
-      } catch {
-        // fallback below
+function createMarkdown(hljs?: HLJSApi) {
+  const md = new MarkdownIt({
+    html: false,
+    linkify: true,
+    typographer: true,
+    breaks: true,
+    highlight(str: string, lang: string): string {
+      if (lang && hljs?.getLanguage(lang)) {
+        try {
+          return `<pre class="poster-code-block"><code class="hljs language-${lang}">${hljs.highlight(str, { language: lang, ignoreIllegals: true }).value}</code></pre>`;
+        } catch {
+          // fallback below
+        }
       }
-    }
-    return `<pre class="poster-code-block"><code class="hljs">${md.utils.escapeHtml(str)}</code></pre>`;
-  },
-});
+      return `<pre class="poster-code-block"><code class="hljs">${md.utils.escapeHtml(str)}</code></pre>`;
+    },
+  });
+  return md;
+}
+
+interface MarkdownTools {
+  md: ReturnType<typeof createMarkdown>;
+  math?: typeof renderToString;
+  highlighted?: boolean;
+}
+
+const plain = createMarkdown();
+
+// Keep the complete language catalog and formula renderer offline, but don't
+// initialize them for plain text. Report readiness to the export pipeline.
+export function useMarkdownTools(source: string) {
+  const [tools, setTools] = useState<MarkdownTools>({ md: plain });
+  const [failed, setFailed] = useState(false);
+  const code = !tools.highlighted && (source.includes('```') || source.includes('~~~'));
+  const math = !tools.math && source.includes('$');
+
+  useEffect(() => {
+    if (!code && !math) return;
+    let active = true;
+    setFailed(false);
+    Promise.all([
+      code ? import('highlight.js') : null,
+      math ? import('katex') : null,
+    ]).then(([hljs, katex]) => {
+      if (!active) return;
+      setTools(current => ({
+        ...current,
+        ...(hljs && { md: createMarkdown(hljs.default), highlighted: true }),
+        ...(katex && { math: katex.renderToString }),
+      }));
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [code, math]);
+
+  return { tools, status: code || math ? (failed ? 'error' : 'loading') : undefined };
+}
 
 /**
  * Split full Markdown into multiple poster pages using standalone `---` horizontal rules.
@@ -39,44 +80,47 @@ export function splitMarkdownPages(markdown: string): string[] {
  * - $$ block math $$ and $ inline math $ via offline KaTeX
  * - Syntax highlighted code blocks via offline Highlight.js
  */
-export function renderPosterMarkdown(source: string): string {
+export function renderPosterMarkdown(source: string, icons: IconMap, { md, math }: MarkdownTools): string {
   const mathPlaceholders: string[] = [];
 
   // 1. Protect display math $$...$$
-  let processed = source.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr: string) => {
-    const idx = mathPlaceholders.length;
-    try {
-      const rendered = katex.renderToString(expr.trim(), {
-        displayMode: true,
-        throwOnError: false,
-      });
-      mathPlaceholders.push(`<div class="poster-math-block">${rendered}</div>`);
-    } catch {
-      mathPlaceholders.push(`<pre>${expr}</pre>`);
-    }
-    return `@@MATH_BLOCK_${idx}@@`;
-  });
+  let processed = source;
+  if (math) {
+    processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr: string) => {
+      const idx = mathPlaceholders.length;
+      try {
+        const rendered = math(expr.trim(), {
+          displayMode: true,
+          throwOnError: false,
+        });
+        mathPlaceholders.push(`<div class="poster-math-block">${rendered}</div>`);
+      } catch {
+        mathPlaceholders.push(`<pre>${expr}</pre>`);
+      }
+      return `@@MATH_BLOCK_${idx}@@`;
+    });
 
-  // 2. Protect inline math $...$
-  processed = processed.replace(/(^|[^\\$])\$([^\n$]+?)\$/g, (_, prefix: string, expr: string) => {
-    const idx = mathPlaceholders.length;
-    try {
-      const rendered = katex.renderToString(expr.trim(), {
-        displayMode: false,
-        throwOnError: false,
-      });
-      mathPlaceholders.push(`<span class="poster-math-inline">${rendered}</span>`);
-    } catch {
-      mathPlaceholders.push(`<code>${expr}</code>`);
-    }
-    return `${prefix}@@MATH_INLINE_${idx}@@`;
-  });
+    // 2. Protect inline math $...$
+    processed = processed.replace(/(^|[^\\$])\$([^\n$]+?)\$/g, (_, prefix: string, expr: string) => {
+      const idx = mathPlaceholders.length;
+      try {
+        const rendered = math(expr.trim(), {
+          displayMode: false,
+          throwOnError: false,
+        });
+        mathPlaceholders.push(`<span class="poster-math-inline">${rendered}</span>`);
+      } catch {
+        mathPlaceholders.push(`<code>${expr}</code>`);
+      }
+      return `${prefix}@@MATH_INLINE_${idx}@@`;
+    });
+  }
 
   // 3. Protect inline icons :icon[pack:name]:
   const iconPlaceholders: string[] = [];
   processed = processed.replace(/:icon\[([a-z0-9-]+:[a-z0-9-]+)\]:/gi, (_, iconId: string) => {
     const idx = iconPlaceholders.length;
-    iconPlaceholders.push(renderOfflineIconSvg(iconId.toLowerCase(), 20));
+    iconPlaceholders.push(renderOfflineIconSvg(icons, iconId.toLowerCase(), 20));
     return `@@ICON_${idx}@@`;
   });
 
@@ -131,7 +175,7 @@ export interface ParsedInfographic {
  * Parse a Markdown page into an Infographic-style structured layout:
  * Leading H1 + intro paragraph as Hero Header, each `## ` heading becomes a numbered visual card!
  */
-export function parseInfographicStructure(source: string): ParsedInfographic {
+export function parseInfographicStructure(source: string, icons: IconMap, tools: MarkdownTools): ParsedInfographic {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   const introLines: string[] = [];
   const rawSections: { rawTitle: string; lines: string[] }[] = [];
@@ -167,12 +211,12 @@ export function parseInfographicStructure(source: string): ParsedInfographic {
     return {
       title: cleanTitle || sec.rawTitle,
       iconName,
-      bodyHtml: renderPosterMarkdown(sec.lines.join('\n').trim()),
+      bodyHtml: renderPosterMarkdown(sec.lines.join('\n').trim(), icons, tools),
     };
   });
 
   return {
-    headerHtml: renderPosterMarkdown(introLines.join('\n').trim()),
+    headerHtml: renderPosterMarkdown(introLines.join('\n').trim(), icons, tools),
     sections,
   };
 }

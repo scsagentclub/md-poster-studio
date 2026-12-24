@@ -1,57 +1,47 @@
-import { domToPng, domToJpeg, domToWebp, domToSvg, domToBlob } from 'modern-screenshot';
-import JSZip from 'jszip';
-import { ExportConfig } from '../types/poster';
-import { saveBlobToFile, saveDataUrlToFile } from './desktop';
+import type { ExportConfig } from '../types/poster';
+import { saveBlobToFile, saveStreamToFile } from './desktop';
 
-const EXPORT_FILTER = (node: Node): boolean => {
-  if (node instanceof HTMLElement) {
-    if (node.dataset.exportIgnore === 'true') return false;
+async function waitForAssets(element: HTMLElement, pageIndex?: number) {
+  const deadline = performance.now() + 15000;
+  while (
+    (pageIndex !== undefined && element.dataset.pageIndex !== String(pageIndex)) ||
+    element.dataset.assets || element.querySelector('[data-assets]')
+  ) {
+    if (element.dataset.assets === 'error' || element.querySelector('[data-assets="error"]')
+        || performance.now() > deadline) {
+      throw Error('无法加载海报素材');
+    }
+    await new Promise(requestAnimationFrame);
   }
-  return true;
-};
+  await document.fonts.ready;
+}
 
-/**
- * Capture a poster DOM element cleanly into a DataURL in the selected format (PNG / JPEG / WebP / SVG).
- */
-export async function capturePosterDataUrl(
+async function capturePoster(
   element: HTMLElement,
-  config: ExportConfig,
-): Promise<string> {
-  const width = element.offsetWidth;
-  const height = element.offsetHeight;
+  { format, scale, quality }: Pick<ExportConfig, 'format' | 'scale' | 'quality'>,
+  pageIndex?: number,
+): Promise<Blob> {
+  const { domToBlob, domToSvg } = await import('modern-screenshot');
+  await waitForAssets(element, pageIndex);
   const options = {
-    width,
-    height,
-    scale: config.scale,
-    quality: config.quality,
-    filter: EXPORT_FILTER,
-    style: {
-      transform: 'none',
-      transformOrigin: 'top left',
-      margin: '0',
-    },
-    fetch: {
-      requestInit: { mode: 'cors' as RequestMode },
-      bypassingCache: false,
-    },
+    width: element.offsetWidth,
+    height: element.offsetHeight,
+    scale,
+    quality,
+    filter: (node: Node) => !(node instanceof HTMLElement && node.dataset.exportIgnore === 'true'),
+    style: { transform: 'none', transformOrigin: 'top left', margin: '0' },
+    fetch: { requestInit: { mode: 'cors' as RequestMode }, bypassingCache: false },
   };
 
-  // Ensure fonts are settled before rasterizing
-  if (document.fonts?.ready) {
-    await document.fonts.ready;
+  if (format === 'svg') {
+    const url = await domToSvg(element, { ...options, scale: 1 });
+    return new Blob([decodeURIComponent(url.slice(url.indexOf(',') + 1))], { type: 'image/svg+xml' });
   }
-
-  switch (config.format) {
-    case 'jpeg':
-      return domToJpeg(element, { ...options, backgroundColor: '#ffffff' });
-    case 'webp':
-      return domToWebp(element, options);
-    case 'svg':
-      return domToSvg(element, { ...options, scale: 1 });
-    case 'png':
-    default:
-      return domToPng(element, options);
-  }
+  return domToBlob(element, {
+    ...options,
+    type: `image/${format}`,
+    backgroundColor: format === 'jpeg' ? '#ffffff' : null,
+  });
 }
 
 export async function exportSinglePoster(
@@ -59,13 +49,13 @@ export async function exportSinglePoster(
   config: ExportConfig,
   pageIndex = 0,
   totalPages = 1,
-): Promise<{ saved: boolean; path?: string; fileName: string }> {
-  const dataUrl = await capturePosterDataUrl(element, config);
+) {
+  const blob = await capturePoster(element, config, pageIndex);
   const ext = config.format === 'jpeg' ? 'jpg' : config.format;
   const prefix = config.fileNamePrefix.trim() || 'md-poster';
   const suffix = totalPages > 1 ? `-p${pageIndex + 1}` : '';
   const fileName = `${prefix}${suffix}-${config.scale}x.${ext}`;
-  const res = await saveDataUrlToFile(dataUrl, fileName, ext);
+  const res = await saveBlobToFile(blob, fileName, ext);
   return { ...res, fileName };
 }
 
@@ -73,25 +63,8 @@ export async function copyPosterToClipboard(
   element: HTMLElement,
   scale: 1 | 2 | 3 = 2,
 ): Promise<boolean> {
-  if (document.fonts?.ready) {
-    await document.fonts.ready;
-  }
-  const blob = await domToBlob(element, {
-    width: element.offsetWidth,
-    height: element.offsetHeight,
-    scale,
-    type: 'image/png',
-    filter: EXPORT_FILTER,
-    style: {
-      transform: 'none',
-      transformOrigin: 'top left',
-      margin: '0',
-    },
-  });
-  if (!blob) return false;
-  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
-    return false;
-  }
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') return false;
+  const blob = await capturePoster(element, { format: 'png', scale, quality: 1 });
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
   return true;
 }
@@ -101,28 +74,22 @@ export async function exportMultiplePostersZip(
   totalPages: number,
   config: ExportConfig,
   onProgress?: (current: number, total: number) => void,
-): Promise<{ saved: boolean; path?: string; fileName: string }> {
-  const zip = new JSZip();
+) {
+  const { makeZip } = await import('client-zip');
   const ext = config.format === 'jpeg' ? 'jpg' : config.format;
   const prefix = config.fileNamePrefix.trim() || 'md-poster';
+  const fileName = `${prefix}-${totalPages}pages.zip`;
 
-  for (let i = 0; i < totalPages; i++) {
-    onProgress?.(i + 1, totalPages);
-    const el = await captureEachPage(i);
-    if (!el) continue;
-    const dataUrl = await capturePosterDataUrl(el, config);
-    const padded = String(i + 1).padStart(2, '0');
-    const commaIdx = dataUrl.indexOf(',');
-    const payload = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-    if (config.format === 'svg' && !dataUrl.includes(';base64,')) {
-      zip.file(`${prefix}-${padded}.svg`, decodeURIComponent(payload));
-    } else {
-      zip.file(`${prefix}-${padded}.${ext}`, payload, { base64: true });
+  async function* pages() {
+    for (let i = 0; i < totalPages; i++) {
+      onProgress?.(i + 1, totalPages);
+      const el = await captureEachPage(i);
+      if (!el) throw Error('画布未就绪');
+      const padded = String(i + 1).padStart(2, '0');
+      yield { name: `${prefix}-${padded}.${ext}`, input: await capturePoster(el, config, i) };
     }
   }
 
-  const zipBlob = await zip.generateAsync({ type: 'blob' });
-  const fileName = `${prefix}-${totalPages}pages.zip`;
-  const res = await saveBlobToFile(zipBlob, fileName, 'zip');
+  const res = await saveStreamToFile(() => makeZip(pages()), fileName, 'zip', 'application/zip');
   return { ...res, fileName };
 }
